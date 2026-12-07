@@ -1051,6 +1051,12 @@ function setupModalHandlers() {
         if (!file) return;
 
         window.showToast("Uploading photo to Cloudflare R2...");
+        const saveBtn = document.getElementById("btn-save-product-submit");
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.dataset.uploading = "1";
+            saveBtn.textContent = "Uploading to R2...";
+        }
         
         const reader = new FileReader();
         reader.onload = async (event) => {
@@ -1076,15 +1082,31 @@ function setupModalHandlers() {
 
                 const data = await res.json();
                 if (data.success && data.url) {
+                    previewImg.src = data.url;
                     previewImg.dataset.r2Url = data.url;
                     window.showToast("Photo stored in Cloudflare R2!");
                 } else {
                     console.warn("R2 Upload returned error:", data);
-                    window.showToast("Photo cached locally");
+                    previewImg.removeAttribute("data-r2-url");
+                    previewImg.src = "";
+                    previewImg.style.display = "none";
+                    if (placeholder) placeholder.style.display = "flex";
+                    window.showToast(data.error || "Failed to upload photo to Cloudflare R2");
                 }
             } catch (err) {
                 console.error("R2 Upload Error:", err);
-                window.showToast("Photo cached locally");
+                previewImg.removeAttribute("data-r2-url");
+                previewImg.src = "";
+                previewImg.style.display = "none";
+                if (placeholder) placeholder.style.display = "flex";
+                window.showToast("Failed to upload photo to Cloudflare R2");
+            } finally {
+                if (saveBtn) {
+                    delete saveBtn.dataset.uploading;
+                    saveBtn.disabled = false;
+                    const editId = document.getElementById("input-product-id")?.value?.trim();
+                    saveBtn.textContent = editId ? "Update Product" : "Save Product";
+                }
             }
         };
         reader.readAsDataURL(file);
@@ -1201,6 +1223,10 @@ function closeAddProductModal() {
 
 async function submitAddProduct() {
     const saveBtn = document.getElementById("btn-save-product-submit");
+    if (saveBtn?.dataset?.uploading === "1") {
+        window.showToast("Please wait for photo upload to Cloudflare R2...");
+        return;
+    }
     const editId = document.getElementById("input-product-id").value.trim();
     const name = document.getElementById("input-prod-name").value.trim();
     const sku = document.getElementById("input-prod-sku").value.trim();

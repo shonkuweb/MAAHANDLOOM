@@ -68,15 +68,74 @@ function initDb() {
         });
 
         // Migrations
-        db.run(`ALTER TABLE products ADD COLUMN subcategory TEXT`, (err) => {
-            // Ignore error if column already exists
+        const alterQueries = [
+            `ALTER TABLE products ADD COLUMN subcategory TEXT`,
+            `ALTER TABLE products ADD COLUMN colors TEXT`,
+            `ALTER TABLE products ADD COLUMN display_index INTEGER DEFAULT 999`,
+            `ALTER TABLE products ADD COLUMN discount_percent REAL DEFAULT 0`,
+            `ALTER TABLE products ADD COLUMN videos TEXT`,
+            `ALTER TABLE orders ADD COLUMN courier TEXT`,
+            `ALTER TABLE orders ADD COLUMN tracking_id TEXT`,
+            `ALTER TABLE orders ADD COLUMN discount_amount REAL DEFAULT 0`,
+            `ALTER TABLE orders ADD COLUMN shipping_fee REAL DEFAULT 0`,
+            `ALTER TABLE orders ADD COLUMN applied_discounts TEXT`
+        ];
+        alterQueries.forEach(q => {
+            db.run(q, () => {
+                // Ignore error if column already exists
+            });
         });
-        db.run(`ALTER TABLE products ADD COLUMN colors TEXT`, (err) => {
-            // Ignore error if column already exists
-        });
-        db.run(`ALTER TABLE products ADD COLUMN display_index INTEGER DEFAULT 999`, (err) => {
-            // Ignore error if column already exists
-        });
+
+        // Discount Rules Table
+        db.run(`CREATE TABLE IF NOT EXISTS discount_rules (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT DEFAULT 'all',
+            min_amount REAL DEFAULT 0,
+            operator TEXT DEFAULT '>=',
+            max_amount REAL,
+            discount_type TEXT DEFAULT 'percent',
+            discount_value REAL DEFAULT 0,
+            enabled INTEGER DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Promotions / Offline & Website Customer Directory
+        db.run(`CREATE TABLE IF NOT EXISTS promo_customers (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            source TEXT DEFAULT 'offline',
+            details TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Site Settings Table
+        db.run(`CREATE TABLE IF NOT EXISTS site_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Video Tutorials Table
+        db.run(`CREATE TABLE IF NOT EXISTS tutorials (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            youtube_url TEXT NOT NULL,
+            description TEXT,
+            display_order INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Contact Inquiries Table (non-WhatsApp contact form)
+        db.run(`CREATE TABLE IF NOT EXISTS contact_messages (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT,
+            message TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
 
         // Admin Settings Table
         db.run(`CREATE TABLE IF NOT EXISTS admin_settings (

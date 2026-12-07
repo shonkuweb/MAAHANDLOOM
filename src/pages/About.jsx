@@ -2,9 +2,9 @@ import React from 'react';
 
 const About = () => {
     return (
-        <main style={{ padding: '2rem 1.5rem', maxWidth: '800px', margin: '0 auto', lineHeight: '1.8', color: '#333' }}>
+        <main style={{ padding: '2rem 1.5rem 3.5rem', maxWidth: '800px', margin: '0 auto', lineHeight: '1.8', color: 'var(--brand-ink)' }}>
             <h1 className="text-red"
-                style={{ textAlign: 'center', marginBottom: '2rem', fontFamily: 'Great Vibes, cursive', fontSize: '3.5rem' }}>
+                style={{ textAlign: 'center', marginBottom: '2rem', fontFamily: 'var(--font-display)', fontSize: '2.5rem' }}>
                 About Us
             </h1>
 
@@ -34,7 +34,7 @@ const About = () => {
                 designed to be cherished for years to come.
             </p>
 
-            <p style={{ textAlign: 'center', fontStyle: 'italic', fontWeight: 'bold', marginTop: '3rem', color: '#2C1B10' }}>
+            <p style={{ textAlign: 'center', fontStyle: 'italic', fontWeight: 'bold', marginTop: '3rem', color: 'var(--brand-crimson)' }}>
                 Thank you for being part of our story and for supporting handmade.
             </p>
         </main>

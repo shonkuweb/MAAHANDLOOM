@@ -46,11 +46,12 @@ const TrackOrder = () => {
     };
 
     return (
-        <main style={{ padding: 0, minHeight: 'calc(100vh - 60px)', background: '#FAFAF7' }}>
+        <main style={{ padding: 0, minHeight: 'calc(100dvh - 64px)', background: 'var(--brand-cream)', maxWidth: 'none' }}>
 
             {/* Hero Section */}
             <div style={{
-                background: 'linear-gradient(165deg, #2C1B10 0%, #5D4037 50%, #8B6F47 100%)',
+                background: 'linear-gradient(155deg, var(--brand-crimson-deep) 0%, var(--brand-crimson) 62%, #9B1B1D 100%)',
+                borderBottom: '3px solid var(--brand-gold)',
                 padding: '3rem 1.5rem 2.5rem',
                 textAlign: 'center',
                 position: 'relative',
@@ -99,8 +100,8 @@ const TrackOrder = () => {
                         style={{
                             flex: 1, border: 'none', outline: 'none',
                             padding: '0.8rem 1.2rem', fontSize: '0.9rem',
-                            fontFamily: "'Inter', sans-serif", fontWeight: 600,
-                            background: 'transparent', color: '#2C1B10',
+                            fontFamily: "var(--font-family)", fontWeight: 600,
+                            background: 'transparent', color: 'var(--brand-ink)',
                             borderRadius: '50px',
                         }}
                     />
@@ -108,15 +109,15 @@ const TrackOrder = () => {
                         onClick={handleTrack}
                         disabled={loading}
                         style={{
-                            background: loading ? '#999' : 'linear-gradient(135deg, #2C1B10, #5D4037)',
-                            color: 'white', border: 'none',
+                            background: loading ? '#999' : 'var(--brand-crimson)',
+                            color: 'var(--brand-cream)', border: 'none',
                             padding: '0.8rem 1.8rem', borderRadius: '50px',
-                            fontFamily: "'Inter', sans-serif",
+                            fontFamily: "var(--font-family)",
                             fontWeight: 800, fontSize: '0.8rem',
                             letterSpacing: '1px', cursor: loading ? 'wait' : 'pointer',
                             textTransform: 'uppercase', whiteSpace: 'nowrap',
                             transition: 'transform 0.15s, box-shadow 0.15s',
-                            boxShadow: '0 4px 12px rgba(44,27,16,0.3)',
+                            boxShadow: '0 4px 12px rgba(126, 17, 19, 0.3)',
                         }}
                         onMouseEnter={e => { if (!loading) { e.target.style.transform = 'scale(1.03)'; } }}
                         onMouseLeave={e => { e.target.style.transform = 'scale(1)'; }}
@@ -156,16 +157,17 @@ const TrackOrder = () => {
                     }}>
                         <div style={{
                             width: '80px', height: '80px', borderRadius: '50%',
-                            background: 'linear-gradient(135deg, #F5F0EB, #E8E0D8)',
+                            background: 'linear-gradient(135deg, var(--brand-gold-soft), var(--brand-surface-subtle))',
+                            border: '2px solid var(--brand-gold-border)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             margin: '0 auto 1.2rem', fontSize: '2rem',
                         }}>🔍</div>
                         <p style={{
-                            color: '#8B6F47', fontWeight: 700, fontSize: '1rem',
+                            color: 'var(--brand-crimson)', fontWeight: 700, fontSize: '1rem',
                             marginBottom: '0.3rem',
                         }}>Where's my order?</p>
                         <p style={{
-                            color: '#A89680', fontSize: '0.82rem', lineHeight: 1.5,
+                            color: 'var(--brand-muted)', fontSize: '0.82rem', lineHeight: 1.5,
                         }}>Enter your Order ID above to<br />track your package in real-time</p>
                     </div>
                 )}
@@ -174,12 +176,12 @@ const TrackOrder = () => {
                 {loading && (
                     <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
                         <div style={{
-                            width: '40px', height: '40px', border: '3px solid #E8E0D8',
-                            borderTop: '3px solid #2C1B10', borderRadius: '50%',
+                            width: '40px', height: '40px', border: '3px solid var(--brand-border)',
+                            borderTop: '3px solid var(--brand-crimson)', borderRadius: '50%',
                             margin: '0 auto 1rem',
                             animation: 'spin 0.8s linear infinite',
                         }} />
-                        <p style={{ color: '#8B6F47', fontWeight: 600, fontSize: '0.9rem' }}>
+                        <p style={{ color: 'var(--brand-crimson)', fontWeight: 600, fontSize: '0.9rem' }}>
                             Finding your order...
                         </p>
                     </div>
@@ -238,17 +240,37 @@ const TrackOrder = () => {
                                 </div>
                             </div>
 
-                            {/* Customer Info */}
-                            {orderData.customer_name && (
+                            {/* Customer & Courier Info */}
+                            {(orderData.name || orderData.customer_name || orderData.courier || orderData.tracking_id) && (
                                 <div style={{
                                     marginTop: '0.8rem', padding: '0.6rem 0 0',
                                     borderTop: '1px solid #F5F0EB',
                                 }}>
-                                    <p style={{ fontSize: '0.7rem', color: '#A89680', margin: '0 0 0.1rem', fontWeight: 600 }}>Customer</p>
-                                    <p style={{ fontSize: '0.85rem', fontWeight: 700, color: '#2C1B10', margin: 0 }}>
-                                        {orderData.customer_name}
-                                        {orderData.customer_phone && <span style={{ color: '#A89680', fontWeight: 500 }}> · {orderData.customer_phone}</span>}
-                                    </p>
+                                    {(orderData.name || orderData.customer_name) && (
+                                        <>
+                                            <p style={{ fontSize: '0.7rem', color: '#A89680', margin: '0 0 0.1rem', fontWeight: 600 }}>Customer</p>
+                                            <p style={{ fontSize: '0.85rem', fontWeight: 700, color: '#2C1B10', margin: '0 0 0.4rem' }}>
+                                                {orderData.name || orderData.customer_name}
+                                                {(orderData.phone || orderData.customer_phone) && <span style={{ color: '#A89680', fontWeight: 500 }}> · {orderData.phone || orderData.customer_phone}</span>}
+                                            </p>
+                                        </>
+                                    )}
+                                    {(orderData.courier || orderData.tracking_id) && (
+                                        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                                            {orderData.courier && (
+                                                <div>
+                                                    <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0, fontWeight: 600 }}>Delivery Courier</p>
+                                                    <p style={{ fontSize: '0.82rem', fontWeight: 700, color: '#2C1B10', margin: 0 }}>🚚 {orderData.courier}</p>
+                                                </div>
+                                            )}
+                                            {orderData.tracking_id && (
+                                                <div>
+                                                    <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0, fontWeight: 600 }}>Tracking ID (AWB)</p>
+                                                    <p style={{ fontSize: '0.82rem', fontWeight: 700, color: '#2C1B10', margin: 0, fontFamily: "'Inter', monospace" }}>{orderData.tracking_id}</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -342,8 +364,10 @@ const TrackOrder = () => {
 
                         {/* Items Section */}
                         {orderData.items && (() => {
-                            let items = [];
-                            try { items = JSON.parse(orderData.items); } catch (e) { }
+                            let items = Array.isArray(orderData.items) ? orderData.items : [];
+                            if (!Array.isArray(orderData.items)) {
+                                try { items = JSON.parse(orderData.items); } catch (e) { }
+                            }
                             if (!items.length) return null;
                             return (
                                 <div style={{

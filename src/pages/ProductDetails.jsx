@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useShop } from '../context/ShopContext';
+import { useLanguage } from '../context/LanguageContext';
+import { getEffectivePrice } from '../utils/catalog';
 
 const ProductDetails = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const { products, addToCart } = useShop();
+    const { t } = useLanguage();
     const [product, setProduct] = useState(null);
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
     const [selectedColor, setSelectedColor] = useState(null);
@@ -50,11 +53,14 @@ const ProductDetails = () => {
 
     // Determine current stock handling
     const currentQty = selectedColor ? selectedColor.qty : product.qty;
+    const { originalPrice, finalPrice, discountPercent } = getEffectivePrice(product);
+    const productVideos = Array.isArray(product.videos) ? product.videos.filter(Boolean) : [];
+    const recommendations = products
+        .filter(p => p.id !== product.id && p.category === product.category)
+        .slice(0, 4);
 
     const handleAddToCart = () => {
-        // We will update cart logic next to handle passing selectedColor
         addToCart(product.id, selectedColor);
-        alert('Added to cart!');
     };
 
     const handleBuyNow = () => {
@@ -112,21 +118,23 @@ const ProductDetails = () => {
                             {images.length > 1 && (
                                 <>
                                     <button
+                                        aria-label="Previous image"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             e.preventDefault();
                                             setCurrentImageIndex(prev => Math.max(0, prev - 1));
                                         }}
-                                        style={{ position: 'absolute', top: '50%', left: '10px', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.8)', border: 'none', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10, boxShadow: '0 2px 5px rgba(0,0,0,0.2)', color: '#2C1B10', fontSize: '1.2rem', fontWeight: 'bold' }}>
+                                        style={{ position: 'absolute', top: '50%', left: '10px', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.88)', border: '1px solid var(--brand-border)', borderRadius: '50%', width: '38px', height: '38px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10, boxShadow: '0 2px 8px rgba(43,18,16,0.18)', color: 'var(--brand-crimson)', fontSize: '1.1rem', fontWeight: 'bold' }}>
                                         &#10094;
                                     </button>
                                     <button
+                                        aria-label="Next image"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             e.preventDefault();
                                             setCurrentImageIndex(prev => Math.min(images.length - 1, prev + 1));
                                         }}
-                                        style={{ position: 'absolute', top: '50%', right: '10px', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.8)', border: 'none', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10, boxShadow: '0 2px 5px rgba(0,0,0,0.2)', color: '#2C1B10', fontSize: '1.2rem', fontWeight: 'bold' }}>
+                                        style={{ position: 'absolute', top: '50%', right: '10px', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.88)', border: '1px solid var(--brand-border)', borderRadius: '50%', width: '38px', height: '38px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 10, boxShadow: '0 2px 8px rgba(43,18,16,0.18)', color: 'var(--brand-crimson)', fontSize: '1.1rem', fontWeight: 'bold' }}>
                                         &#10095;
                                     </button>
                                 </>
@@ -145,10 +153,10 @@ const ProductDetails = () => {
                                 key={idx}
                                 onClick={() => setCurrentImageIndex(idx)}
                                 style={{
-                                    width: '8px',
-                                    height: '8px',
+                                    width: '9px',
+                                    height: '9px',
                                     borderRadius: '50%',
-                                    background: idx === currentImageIndex ? '#2C1B10' : '#ccc',
+                                    background: idx === currentImageIndex ? 'var(--brand-crimson)' : 'var(--brand-border)',
                                     cursor: 'pointer'
                                 }}
                             ></div>
@@ -157,16 +165,44 @@ const ProductDetails = () => {
                 )}
 
                 {/* Info */}
-                <div style={{ marginBottom: '2rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '0.5rem' }}>
-                        <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold', textTransform: 'uppercase' }}>{product.name}</h1>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>₹{product.price}</div>
+                <div style={{ marginBottom: '2rem', maxWidth: '820px', marginInline: 'auto' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '0.5rem', gap: '0.75rem' }}>
+                        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-display)', color: 'var(--brand-ink)' }}>{product.name}</h1>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--brand-crimson)' }}>₹{finalPrice}</div>
+                            {discountPercent > 0 && (
+                                <div style={{ fontSize: '0.82rem', color: 'var(--brand-muted)' }}>
+                                    <span style={{ textDecoration: 'line-through', marginRight: '0.35rem' }}>₹{originalPrice}</span>
+                                    <span style={{ color: 'var(--brand-crimson)', fontWeight: 700 }}>-{discountPercent}%</span>
+                                </div>
+                            )}
+                        </div>
                     </div>
 
-                    <p style={{ color: '#666', fontSize: '0.9rem', lineHeight: '1.6' }}>
+                    <p style={{ color: 'var(--brand-muted)', fontSize: '0.95rem', lineHeight: '1.6' }}>
                         {product.description || 'No description available.'}
                     </p>
                 </div>
+
+                {/* Product 1:1 Video Showcase if present */}
+                {productVideos.length > 0 && (
+                    <div style={{ marginBottom: '1.5rem' }}>
+                        <h3 style={{ fontSize: '0.85rem', fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '0.6rem', color: '#666' }}>
+                            Product Video
+                        </h3>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+                            {productVideos.map((vid, idx) => (
+                                <video
+                                    key={idx}
+                                    src={vid}
+                                    controls
+                                    playsInline
+                                    style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '12px', background: '#000' }}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* Color Variants Area */}
                 {product.colors && product.colors.length > 0 && (
@@ -183,14 +219,14 @@ const ProductDetails = () => {
                                         gap: '0.4rem',
                                         padding: '0.4rem 0.8rem',
                                         borderRadius: '30px',
-                                        border: `2px solid ${selectedColor?.colorName === c.colorName ? '#2C1B10' : '#EEE'}`,
+                                        border: `2px solid ${selectedColor?.colorName === c.colorName ? 'var(--brand-crimson)' : 'var(--brand-border)'}`,
                                         cursor: 'pointer',
-                                        background: selectedColor?.colorName === c.colorName ? '#F9F7F4' : '#FFF',
+                                        background: selectedColor?.colorName === c.colorName ? 'var(--brand-gold-soft)' : 'var(--brand-surface)',
                                         transition: 'all 0.2s ease'
                                     }}
                                 >
-                                    <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: c.colorHex, border: '1px solid #CCC' }}></span>
-                                    <span style={{ fontSize: '0.8rem', fontWeight: selectedColor?.colorName === c.colorName ? '600' : '400', color: '#333' }}>{c.colorName}</span>
+                                    <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: c.colorHex, border: '1px solid var(--brand-border)' }}></span>
+                                    <span style={{ fontSize: '0.8rem', fontWeight: selectedColor?.colorName === c.colorName ? '700' : '500', color: 'var(--brand-ink)' }}>{c.colorName}</span>
                                 </div>
                             ))}
                         </div>
@@ -198,24 +234,86 @@ const ProductDetails = () => {
                 )}
 
                 {/* Additional Info */}
-                <div style={{ background: '#f9fafb', padding: '1rem', borderRadius: '8px', fontSize: '0.85rem', marginBottom: '2rem' }}>
+                <div style={{ background: 'var(--brand-surface)', border: '1px solid var(--brand-border)', padding: '1rem', borderRadius: '12px', fontSize: '0.88rem', marginBottom: '2rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                        <span style={{ color: '#666' }}>Category</span>
-                        <span style={{ fontWeight: 'bold' }}>{product.category || 'N/A'}</span>
+                        <span style={{ color: 'var(--brand-muted)' }}>Category</span>
+                        <span style={{ fontWeight: 'bold', color: 'var(--brand-ink)' }}>{product.category || 'N/A'}</span>
                     </div>
                     {product.subcategory && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                            <span style={{ color: '#666' }}>Subcategory</span>
-                            <span style={{ fontWeight: 'bold' }}>{product.subcategory}</span>
+                            <span style={{ color: 'var(--brand-muted)' }}>Subcategory</span>
+                            <span style={{ fontWeight: 'bold', color: 'var(--brand-ink)' }}>{product.subcategory}</span>
                         </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#666' }}>Availability</span>
-                        <span style={{ fontWeight: 'bold', color: currentQty > 0 ? '#2C1B10' : 'red' }}>
-                            {currentQty > 0 ? `${currentQty} in Stock` : 'Out of Stock'}
+                        <span style={{ color: 'var(--brand-muted)' }}>Availability</span>
+                        <span style={{ fontWeight: 'bold', color: currentQty > 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                            {currentQty > 0 ? `${currentQty} ${t('inStock')}` : t('outOfStock')}
                         </span>
                     </div>
                 </div>
+
+                {/* You May Also Like */}
+                {recommendations.length > 0 && (
+                    <section className="featured_products_recommend" style={{ marginBottom: '2.5rem' }}>
+                        <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--brand-crimson)', textTransform: 'uppercase', marginBottom: '1rem' }}>
+                            {t('youMayAlsoLike')}
+                        </h2>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.9rem' }}>
+                            {recommendations.map(rec => {
+                                const recPrice = getEffectivePrice(rec);
+                                const recImg = (rec.images && rec.images[0]) || rec.image;
+                                return (
+                                    <div key={rec.id} style={{
+                                        background: 'var(--brand-surface)',
+                                        border: '1px solid var(--brand-border)',
+                                        borderRadius: '12px',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        flexDirection: 'column'
+                                    }}>
+                                        <Link to={`/product/${rec.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                                            {recImg ? (
+                                                <img
+                                                    src={recImg}
+                                                    alt={rec.name}
+                                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                                    style={{ width: '100%', height: '150px', objectFit: 'cover', background: 'var(--brand-surface-subtle)' }}
+                                                />
+                                            ) : (
+                                                <div style={{ width: '100%', height: '150px', background: 'var(--brand-surface-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--brand-muted)', fontSize: '0.75rem', fontWeight: 700 }}>NO IMG</div>
+                                            )}
+                                        </Link>
+                                        <div style={{ padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1 }}>
+                                            <span style={{ fontSize: '0.68rem', color: 'var(--color-gold)', fontWeight: 700, textTransform: 'uppercase' }}>
+                                                {rec.category}
+                                            </span>
+                                            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--brand-ink)' }}>{rec.name}</div>
+                                            <div style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--brand-crimson)' }}>₹{recPrice.finalPrice}</div>
+                                            <div style={{ marginTop: 'auto', display: 'flex', gap: '0.4rem', paddingTop: '0.4rem' }}>
+                                                <Link to={`/product/${rec.id}`} style={{
+                                                    flex: 1, textAlign: 'center', padding: '0.42rem', fontSize: '0.72rem', fontWeight: 700,
+                                                    border: '1px solid var(--brand-crimson)', color: 'var(--brand-crimson)', borderRadius: '8px', textDecoration: 'none'
+                                                }}>{t('viewProduct')}</Link>
+                                                <button
+                                                    type="button"
+                                                    disabled={Number(rec.qty) <= 0}
+                                                    onClick={() => addToCart(rec.id)}
+                                                    style={{
+                                                        flex: 1, padding: '0.42rem', fontSize: '0.72rem', fontWeight: 700,
+                                                        background: 'var(--brand-crimson)', color: 'var(--brand-cream)', border: 'none', borderRadius: '8px',
+                                                        cursor: Number(rec.qty) > 0 ? 'pointer' : 'not-allowed',
+                                                        opacity: Number(rec.qty) > 0 ? 1 : 0.5
+                                                    }}
+                                                >{t('add')}</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )}
 
                 {/* Sticky Action Bar */}
                 <div style={{
@@ -223,45 +321,49 @@ const ProductDetails = () => {
                     bottom: 0,
                     left: 0,
                     width: '100%',
-                    background: 'white',
-                    padding: '1rem',
-                    boxShadow: '0 -2px 10px rgba(0,0,0,0.1)',
+                    background: 'var(--brand-surface)',
+                    borderTop: '1px solid var(--brand-border)',
+                    padding: '0.85rem 1rem',
+                    boxShadow: '0 -4px 20px rgba(43,18,16,0.1)',
                     display: 'flex',
-                    gap: '1rem',
+                    gap: '0.85rem',
                     zIndex: 100
                 }}>
-                    {product.qty <= 0 ? (
-                        <button style={{ flex: 1, padding: '1rem', background: '#ccc', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'not-allowed' }} disabled>
-                            OUT OF STOCK
+                    {currentQty <= 0 ? (
+                        <button style={{ flex: 1, padding: '0.9rem', background: 'var(--brand-border)', color: 'var(--brand-muted)', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'not-allowed' }} disabled>
+                            {t('outOfStock').toUpperCase()}
                         </button>
                     ) : (
                         <>
-                            <button onClick={handleAddToCart} style={{
+                            <button type="button" onClick={handleAddToCart} style={{
                                 flex: 1,
-                                padding: '1rem',
-                                background: '#f3f4f6',
-                                border: 'none',
-                                borderRadius: '4px',
-                                fontWeight: 'bold',
+                                padding: '0.9rem',
+                                background: 'var(--brand-gold-soft)',
+                                color: 'var(--brand-crimson)',
+                                border: '1.5px solid var(--brand-gold-border)',
+                                borderRadius: '10px',
+                                fontWeight: 800,
                                 textTransform: 'uppercase',
                                 display: 'flex',
                                 justifyContent: 'center',
                                 alignItems: 'center',
-                                gap: '0.5rem'
+                                gap: '0.5rem',
+                                cursor: 'pointer'
                             }}>
-                                Add to Cart
+                                {t('addToCart')}
                             </button>
-                            <button onClick={handleBuyNow} style={{
+                            <button type="button" onClick={handleBuyNow} style={{
                                 flex: 1,
-                                padding: '1rem',
-                                background: '#2C1B10',
-                                color: 'white',
+                                padding: '0.9rem',
+                                background: 'var(--brand-crimson)',
+                                color: 'var(--brand-cream)',
                                 border: 'none',
-                                borderRadius: '4px',
-                                fontWeight: 'bold',
-                                textTransform: 'uppercase'
+                                borderRadius: '10px',
+                                fontWeight: 800,
+                                textTransform: 'uppercase',
+                                cursor: 'pointer'
                             }}>
-                                Buy Now
+                                {t('buyNow')}
                             </button>
                         </>
                     )}

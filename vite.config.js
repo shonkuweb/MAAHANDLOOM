@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
+const backendTarget = process.env.VITE_BACKEND_URL || 'http://localhost:3000';
+
 export default defineConfig({
     plugins: [react()],
     build: {
@@ -30,32 +32,42 @@ export default defineConfig({
     server: {
         proxy: {
             '/api': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },
             '/admin': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },
             '/admin-login': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
+                changeOrigin: true,
+                secure: false,
+            },
+            '/billing': {
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },
             '/style.css': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },
             '/admin.js': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
+                changeOrigin: true,
+                secure: false,
+            },
+            '/admin-reports.js': {
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },
             '/admin-login.js': {
-                target: 'http://localhost:3000',
+                target: backendTarget,
                 changeOrigin: true,
                 secure: false,
             },

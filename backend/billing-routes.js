@@ -1,6 +1,6 @@
 import express from "express";
 import crypto from "crypto";
-import { uploadToR2 } from "./billing-r2.js";
+import { uploadToR2, ensureAssetInR2, getR2Config } from "./billing-r2.js";
 
 export function createBillingRouter(db) {
     const router = express.Router();
@@ -273,10 +273,11 @@ export function createBillingRouter(db) {
 
             const id = "p_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
             const finalBarcode = barcode || sku || ("890" + Date.now().toString().slice(-10));
+            const finalImageUrl = image_url ? await ensureAssetInR2(image_url, { folder: "billing", mirrorExternal: true }) : "";
 
             await runQuery(
                 "INSERT INTO billing_products (id, name, sku, barcode, category, subcategory, price, stock, description, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [id, name, sku, finalBarcode, category || "", subcategory || "", Number(price), Number(stock || 0), description || "", image_url || ""]
+                [id, name, sku, finalBarcode, category || "", subcategory || "", Number(price), Number(stock || 0), description || "", finalImageUrl]
             );
 
             const created = await runQuery("SELECT * FROM billing_products WHERE id = ?", [id]);
@@ -301,9 +302,11 @@ export function createBillingRouter(db) {
                 image_url
             } = req.body;
 
+            const finalImageUrl = image_url ? await ensureAssetInR2(image_url, { folder: "billing", mirrorExternal: true }) : "";
+
             await runQuery(
                 "UPDATE billing_products SET name = ?, sku = ?, barcode = ?, category = ?, subcategory = ?, price = ?, stock = ?, description = ?, image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                [name, sku, barcode, category, subcategory, Number(price), Number(stock), description, image_url, id]
+                [name, sku, barcode, category, subcategory, Number(price), Number(stock), description, finalImageUrl, id]
             );
 
             const updated = await runQuery("SELECT * FROM billing_products WHERE id = ?", [id]);
@@ -555,11 +558,12 @@ export function createBillingRouter(db) {
     // --- CLOUDFLARE R2 STATUS ---
     router.get("/r2-status", async (req, res) => {
         try {
+            const cfg = getR2Config();
             res.json({
                 status: "active",
-                bucket: process.env.R2_BUCKET_NAME || "chf-media",
-                publicUrl: process.env.R2_PUBLIC_URL || "https://pub-ce8688bc6c654bcfb99716f7c9373bcd.r2.dev",
-                accountId: (process.env.R2_ACCOUNT_ID || "d098e896b8f7dc0403ad3a16f592dfe6").slice(0, 6) + "...",
+                bucket: cfg.bucketName,
+                publicUrl: cfg.publicUrl,
+                accountId: cfg.accountId.slice(0, 6) + "...",
                 mode: "AWS S3 Signature v4 Direct"
             });
         } catch (err) {

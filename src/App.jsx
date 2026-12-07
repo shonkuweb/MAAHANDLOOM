@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { ShopProvider } from './context/ShopContext';
+import { LanguageProvider } from './context/LanguageContext';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import CartSidebar from './components/CartSidebar';
@@ -22,14 +23,46 @@ import TermsAndConditions from './pages/TermsAndConditions';
 import ReturnPolicy from './pages/ReturnPolicy';
 import ShippingPolicy from './pages/ShippingPolicy';
 import PrivacyPolicy from './pages/PrivacyPolicy';
-import WhatsAppButton from './components/WhatsAppButton';
+import Tutorials from './pages/Tutorials';
 
 const ScrollToTop = () => {
     const { pathname } = useLocation();
-    React.useEffect(() => {
+    useEffect(() => {
         window.scrollTo(0, 0);
     }, [pathname]);
     return null;
+};
+
+const ToastHost = () => {
+    const [toasts, setToasts] = useState([]);
+
+    const addToast = useCallback((message, type = 'success') => {
+        const id = Date.now() + Math.random();
+        setToasts(prev => [...prev.slice(-2), { id, message, type }]);
+        setTimeout(() => {
+            setToasts(prev => prev.filter(t => t.id !== id));
+        }, 2800);
+    }, []);
+
+    useEffect(() => {
+        window.showToast = addToast;
+        return () => {
+            if (window.showToast === addToast) delete window.showToast;
+        };
+    }, [addToast]);
+
+    if (toasts.length === 0) return null;
+
+    return (
+        <div className="toast-container" role="status" aria-live="polite">
+            {toasts.map(t => (
+                <div key={t.id} className={`toast show ${t.type}`}>
+                    <span aria-hidden="true">{t.type === 'error' ? '⚠️' : '✓'}</span>
+                    <span>{t.message}</span>
+                </div>
+            ))}
+        </div>
+    );
 };
 
 function AppContent() {
@@ -37,9 +70,19 @@ function AppContent() {
     const [cartOpen, setCartOpen] = useState(false);
     const location = useLocation();
 
-    // Determine if Footer should be hidden (e.g. Admin?)
-    // Keeping it simple for now, show everywhere except maybe Checkout if desired.
     const showFooter = !location.pathname.includes('/admin');
+
+    useEffect(() => {
+        if (!sidebarOpen && !cartOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                setSidebarOpen(false);
+                setCartOpen(false);
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [sidebarOpen, cartOpen]);
 
     return (
         <div className="app-container">
@@ -79,21 +122,24 @@ function AppContent() {
                 <Route path="/return-policy" element={<ReturnPolicy />} />
                 <Route path="/shipping-policy" element={<ShippingPolicy />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                <Route path="/tutorials" element={<Tutorials />} />
             </Routes>
 
-            <WhatsAppButton />
             {showFooter && <Footer />}
+            <ToastHost />
         </div>
     );
 }
 
 const App = () => {
     return (
-        <ShopProvider>
-            <Router>
-                <AppContent />
-            </Router>
-        </ShopProvider>
+        <LanguageProvider>
+            <ShopProvider>
+                <Router>
+                    <AppContent />
+                </Router>
+            </ShopProvider>
+        </LanguageProvider>
     );
 };
 

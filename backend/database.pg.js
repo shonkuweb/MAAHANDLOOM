@@ -191,7 +191,55 @@ function initDb() {
         `ALTER TABLE billing_settings ADD COLUMN IF NOT EXISTS upi_id TEXT DEFAULT 'indritafabrics@upi';`,
         `ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT;`,
         `ALTER TABLE products ADD COLUMN IF NOT EXISTS colors TEXT;`,
-        `ALTER TABLE products ADD COLUMN IF NOT EXISTS display_index INTEGER DEFAULT 999;`
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS display_index INTEGER DEFAULT 999;`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_percent REAL DEFAULT 0;`,
+        `ALTER TABLE products ADD COLUMN IF NOT EXISTS videos TEXT;`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier TEXT;`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_id TEXT;`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount REAL DEFAULT 0;`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_fee REAL DEFAULT 0;`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS applied_discounts TEXT;`,
+        `CREATE TABLE IF NOT EXISTS discount_rules (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT DEFAULT 'all',
+            min_amount REAL DEFAULT 0,
+            operator TEXT DEFAULT '>=',
+            max_amount REAL,
+            discount_type TEXT DEFAULT 'percent',
+            discount_value REAL DEFAULT 0,
+            enabled INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS promo_customers (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            source TEXT DEFAULT 'offline',
+            details TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS site_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS tutorials (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            youtube_url TEXT NOT NULL,
+            description TEXT,
+            display_order INTEGER DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`,
+        `CREATE TABLE IF NOT EXISTS contact_messages (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone TEXT,
+            message TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`
     ];
 
     const runQueries = async () => {

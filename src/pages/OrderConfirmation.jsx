@@ -40,23 +40,23 @@ const OrderConfirmation = () => {
     };
 
     const containerStyle = {
-        minHeight: 'calc(100vh - 60px)',
+        minHeight: 'calc(100dvh - 64px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '1.5rem',
-        background: '#FFFAF0',
+        background: 'var(--brand-cream)',
     };
 
     const cardStyle = {
-        background: 'white',
+        background: 'var(--brand-surface)',
         borderRadius: '16px',
         padding: '2.5rem 2rem',
         maxWidth: '420px',
         width: '100%',
         textAlign: 'center',
-        boxShadow: '0 4px 24px rgba(44, 27, 16, 0.1)',
-        border: '2px solid #2C1B10',
+        boxShadow: '0 8px 28px rgba(126, 17, 19, 0.12)',
+        border: '2px solid var(--brand-gold-border)',
     };
 
     const iconStyle = (bg) => ({
@@ -72,7 +72,7 @@ const OrderConfirmation = () => {
     });
 
     const titleStyle = {
-        color: '#2C1B10',
+        color: 'var(--brand-crimson)',
         fontSize: '1.5rem',
         fontWeight: 800,
         marginBottom: '0.5rem',
@@ -81,7 +81,7 @@ const OrderConfirmation = () => {
     };
 
     const textStyle = {
-        color: '#666',
+        color: 'var(--brand-muted)',
         marginBottom: '0.5rem',
         lineHeight: 1.6,
         fontSize: '0.95rem',
@@ -90,17 +90,17 @@ const OrderConfirmation = () => {
     const orderIdStyle = {
         fontWeight: 'bold',
         fontSize: '0.95rem',
-        color: '#2C1B10',
+        color: 'var(--brand-crimson)',
         margin: '1rem 0',
         padding: '0.75rem',
-        background: '#f3f4f6',
+        background: 'var(--brand-surface-subtle)',
         borderRadius: '8px',
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         gap: '0.5rem',
-        border: '1px solid #e5e7eb',
+        border: '1px solid var(--brand-border)',
         transition: 'background 0.2s',
         wordBreak: 'break-all',
     };
@@ -109,8 +109,8 @@ const OrderConfirmation = () => {
         display: 'block',
         width: '100%',
         padding: '0.9rem 1.5rem',
-        background: '#2C1B10',
-        color: 'white',
+        background: 'var(--brand-crimson)',
+        color: 'var(--brand-cream)',
         border: 'none',
         borderRadius: '10px',
         fontSize: '1rem',
@@ -127,8 +127,8 @@ const OrderConfirmation = () => {
     const btnSecondary = {
         ...btnPrimary,
         background: 'transparent',
-        color: '#2C1B10',
-        border: '2px solid #2C1B10',
+        color: 'var(--brand-crimson)',
+        border: '2px solid var(--brand-crimson)',
         marginTop: '0.75rem',
     };
 
@@ -223,8 +223,8 @@ const OrderConfirmation = () => {
                     bottom: '2rem',
                     left: '50%',
                     transform: 'translateX(-50%)',
-                    background: '#2C1B10',
-                    color: 'white',
+                    background: 'var(--brand-crimson)',
+                    color: 'var(--brand-cream)',
                     padding: '0.6rem 1.2rem',
                     borderRadius: '8px',
                     fontSize: '0.85rem',

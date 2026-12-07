@@ -1,59 +1,65 @@
 import React, { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
 
 const Contact = () => {
+    const { t } = useLanguage();
     const [status, setStatus] = useState('');
+    const [submitting, setSubmitting] = useState(false);
     const [focused, setFocused] = useState('');
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         const formData = new FormData(e.target);
-        const name = formData.get('name');
-        const email = formData.get('email');
-        const phone = formData.get('phone') || 'Not provided';
-        const message = formData.get('message');
+        const payload = {
+            name: formData.get('name'),
+            email: formData.get('email'),
+            phone: formData.get('phone') || '',
+            message: formData.get('message')
+        };
 
-        const whatsappMessage = `✨ New Inquiry from Indrita Fabrics Website ✨
----------------------------------
-👤 Name: ${name}
-📧 Email: ${email}
-📱 Phone: ${phone}
-💬 Message: ${message}
----------------------------------`;
-
-        const encodedMessage = encodeURIComponent(whatsappMessage);
-        const whatsappUrl = `https://wa.me/919800131516?text=${encodedMessage}`;
-
-        window.open(whatsappUrl, '_blank');
-
-        setStatus('success');
-        e.target.reset();
-        if (window.showToast) {
-            window.showToast('Redirecting to WhatsApp...', 'success');
+        try {
+            const res = await fetch('/api/contact', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                setStatus('success');
+                e.target.reset();
+                window.showToast?.('Message sent successfully!', 'success');
+                setTimeout(() => setStatus(''), 4000);
+            } else {
+                const err = await res.json();
+                window.showToast?.(err.error || 'Failed to send message', 'error');
+            }
+        } catch {
+            window.showToast?.('Network error while sending message', 'error');
+        } finally {
+            setSubmitting(false);
         }
-
-        setTimeout(() => setStatus(''), 3000);
     };
 
     const inputStyle = (name) => ({
         width: '100%',
         padding: '0.85rem 1rem',
-        border: `1.5px solid ${focused === name ? '#2C1B10' : '#E8E0D8'}`,
+        border: `1.5px solid ${focused === name ? 'var(--brand-crimson)' : 'var(--brand-border)'}`,
         borderRadius: '12px',
-        fontFamily: "'Inter', sans-serif",
+        fontFamily: "var(--font-family)",
         fontSize: '0.9rem',
         fontWeight: 500,
         outline: 'none',
-        background: focused === name ? 'white' : '#FAFAF7',
-        color: '#2C1B10',
+        background: focused === name ? 'var(--brand-surface)' : 'var(--brand-cream)',
+        color: 'var(--brand-ink)',
         transition: 'all 0.2s ease',
-        boxShadow: focused === name ? '0 0 0 3px rgba(44,27,16,0.08)' : 'none',
+        boxShadow: focused === name ? '0 0 0 3px rgba(126,17,19,0.1)' : 'none',
         boxSizing: 'border-box',
     });
 
     const labelStyle = {
         fontSize: '0.72rem',
         fontWeight: 700,
-        color: '#8B6F47',
+        color: 'var(--brand-crimson)',
         textTransform: 'uppercase',
         letterSpacing: '1px',
         marginBottom: '0.35rem',
@@ -61,65 +67,31 @@ const Contact = () => {
     };
 
     return (
-        <main style={{ padding: 0, minHeight: 'calc(100vh - 60px)', background: '#FAFAF7' }}>
-
-            {/* Hero */}
+        <main style={{ padding: 0, minHeight: 'calc(100dvh - 64px)', background: 'var(--brand-cream)', maxWidth: 'none' }}>
             <div style={{
-                background: 'linear-gradient(165deg, #2C1B10 0%, #5D4037 50%, #8B6F47 100%)',
+                background: 'linear-gradient(155deg, var(--brand-crimson-deep) 0%, var(--brand-crimson) 62%, #9B1B1D 100%)',
+                borderBottom: '3px solid var(--brand-gold)',
                 padding: '2.5rem 1.5rem 2rem',
                 textAlign: 'center',
                 position: 'relative',
                 overflow: 'hidden',
             }}>
-                <div style={{
-                    position: 'absolute', top: '-30px', right: '-30px',
-                    width: '100px', height: '100px', borderRadius: '50%',
-                    background: 'rgba(255,255,255,0.04)',
-                }} />
-                <div style={{
-                    position: 'absolute', bottom: '-15px', left: '-20px',
-                    width: '70px', height: '70px', borderRadius: '50%',
-                    background: 'rgba(255,255,255,0.03)',
-                }} />
-
-                <div style={{ fontSize: '2rem', marginBottom: '0.3rem' }}>💬</div>
+                <div style={{ fontSize: '2rem', marginBottom: '0.3rem' }}>✉️</div>
                 <h1 style={{
                     fontFamily: "'Inter', sans-serif",
                     fontWeight: 900, fontSize: '1.5rem',
                     letterSpacing: '2px', color: 'white', margin: '0 0 0.4rem',
                     textTransform: 'uppercase',
-                }}>Contact Us</h1>
+                }}>{t('contact')}</h1>
                 <p style={{
-                    color: 'rgba(255,255,255,0.6)', fontSize: '0.82rem',
+                    color: 'rgba(255,255,255,0.65)', fontSize: '0.82rem',
                     fontWeight: 500, margin: 0,
                 }}>We'd love to hear from you</p>
             </div>
 
-            {/* Contact Cards */}
             <div style={{ padding: '1.5rem', maxWidth: '500px', margin: '0 auto' }}>
-
-                {/* Quick Contact Options */}
-                <div style={{
-                    display: 'flex', gap: '0.75rem', marginBottom: '1.5rem',
-                    animation: 'fadeSlideIn 0.4s ease',
-                }}>
-                    <a href="https://wa.me/919800131516?text=Hi%20Indrita%20Fabrics,%20I%20have%20a%20query"
-                        target="_blank" rel="noopener noreferrer"
-                        style={{
-                            flex: 1, textDecoration: 'none',
-                            background: 'white', borderRadius: '14px',
-                            padding: '1rem 0.75rem', textAlign: 'center',
-                            boxShadow: '0 2px 10px rgba(44,27,16,0.06)',
-                            border: '1px solid rgba(44,27,16,0.06)',
-                            transition: 'transform 0.15s, box-shadow 0.15s',
-                        }}
-                        onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 20px rgba(44,27,16,0.1)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 10px rgba(44,27,16,0.06)'; }}
-                    >
-                        <div style={{ fontSize: '1.5rem', marginBottom: '0.3rem' }}>💬</div>
-                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#25D366', margin: '0 0 0.1rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>WhatsApp</p>
-                        <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0 }}>Quick reply</p>
-                    </a>
+                {/* Quick Contact Options (Phone, Email, Map Location - no WhatsApp) */}
+                <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
                     <a href="tel:+919800131516"
                         style={{
                             flex: 1, textDecoration: 'none',
@@ -127,14 +99,11 @@ const Contact = () => {
                             padding: '1rem 0.75rem', textAlign: 'center',
                             boxShadow: '0 2px 10px rgba(44,27,16,0.06)',
                             border: '1px solid rgba(44,27,16,0.06)',
-                            transition: 'transform 0.15s, box-shadow 0.15s',
                         }}
-                        onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 20px rgba(44,27,16,0.1)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 10px rgba(44,27,16,0.06)'; }}
                     >
                         <div style={{ fontSize: '1.5rem', marginBottom: '0.3rem' }}>📞</div>
-                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#3B82F6', margin: '0 0 0.1rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Call Us</p>
-                        <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0 }}>Direct call</p>
+                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#3B82F6', margin: '0 0 0.1rem', textTransform: 'uppercase' }}>Call Us</p>
+                        <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0 }}>+91 98001 31516</p>
                     </a>
                     <a href="mailto:indritafabrics@gmail.com"
                         style={{
@@ -143,14 +112,25 @@ const Contact = () => {
                             padding: '1rem 0.75rem', textAlign: 'center',
                             boxShadow: '0 2px 10px rgba(44,27,16,0.06)',
                             border: '1px solid rgba(44,27,16,0.06)',
-                            transition: 'transform 0.15s, box-shadow 0.15s',
                         }}
-                        onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 20px rgba(44,27,16,0.1)'; }}
-                        onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 10px rgba(44,27,16,0.06)'; }}
                     >
                         <div style={{ fontSize: '1.5rem', marginBottom: '0.3rem' }}>✉️</div>
-                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#EF4444', margin: '0 0 0.1rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Email</p>
+                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#EF4444', margin: '0 0 0.1rem', textTransform: 'uppercase' }}>Email</p>
                         <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0 }}>Write to us</p>
+                    </a>
+                    <a href="https://maps.google.com/?q=Gaighata,Baikara,Bongaon,North+24+Parganas,West+Bengal,743245"
+                        target="_blank" rel="noopener noreferrer"
+                        style={{
+                            flex: 1, textDecoration: 'none',
+                            background: 'white', borderRadius: '14px',
+                            padding: '1rem 0.75rem', textAlign: 'center',
+                            boxShadow: '0 2px 10px rgba(44,27,16,0.06)',
+                            border: '1px solid rgba(44,27,16,0.06)',
+                        }}
+                    >
+                        <div style={{ fontSize: '1.5rem', marginBottom: '0.3rem' }}>📍</div>
+                        <p style={{ fontSize: '0.72rem', fontWeight: 800, color: '#10B981', margin: '0 0 0.1rem', textTransform: 'uppercase' }}>Location</p>
+                        <p style={{ fontSize: '0.68rem', color: '#A89680', margin: 0 }}>Google Maps</p>
                     </a>
                 </div>
 
@@ -160,7 +140,6 @@ const Contact = () => {
                     padding: '1.5rem',
                     boxShadow: '0 2px 12px rgba(44,27,16,0.06)',
                     border: '1px solid rgba(44,27,16,0.06)',
-                    animation: 'fadeSlideIn 0.5s ease',
                 }}>
                     <h3 style={{
                         fontSize: '0.75rem', color: '#A89680', margin: '0 0 1.2rem',
@@ -183,7 +162,7 @@ const Contact = () => {
                             />
                         </div>
                         <div>
-                            <label style={labelStyle}>Phone <span style={{ color: '#C8C2BA', fontWeight: 500 }}>(Optional)</span></label>
+                            <label style={labelStyle}>Phone Number</label>
                             <input name="phone" type="tel" placeholder="+91 XXXXX XXXXX"
                                 style={inputStyle('phone')}
                                 onFocus={() => setFocused('phone')} onBlur={() => setFocused('')}
@@ -198,49 +177,24 @@ const Contact = () => {
                             />
                         </div>
 
-                        <button type="submit" style={{
+                        <button type="submit" disabled={submitting} style={{
                             width: '100%',
                             background: status === 'success'
                                 ? 'linear-gradient(135deg, #10B981, #059669)'
-                                : 'linear-gradient(135deg, #2C1B10 0%, #5D4037 100%)',
-                            color: 'white', border: 'none',
+                                : 'linear-gradient(135deg, var(--brand-crimson-deep) 0%, var(--brand-crimson) 100%)',
+                            color: 'var(--brand-cream)', border: 'none',
                             padding: '0.9rem', borderRadius: '12px',
-                            fontFamily: "'Inter', sans-serif",
+                            fontFamily: "var(--font-family)",
                             fontWeight: 800, fontSize: '0.85rem',
                             letterSpacing: '1.5px', textTransform: 'uppercase',
-                            cursor: 'pointer', marginTop: '0.25rem',
-                            boxShadow: '0 4px 15px rgba(44,27,16,0.25)',
-                            transition: 'transform 0.15s, box-shadow 0.15s',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                        }}
-                            onMouseEnter={e => { e.target.style.transform = 'translateY(-1px)'; e.target.style.boxShadow = '0 6px 20px rgba(44,27,16,0.35)'; }}
-                            onMouseLeave={e => { e.target.style.transform = 'translateY(0)'; e.target.style.boxShadow = '0 4px 15px rgba(44,27,16,0.25)'; }}
-                        >
-                            {status === 'success' ? (
-                                <><span>✓</span> Sent via WhatsApp</>
-                            ) : (
-                                <><span style={{ fontSize: '1rem' }}>💬</span> Send via WhatsApp</>
-                            )}
+                            cursor: submitting ? 'wait' : 'pointer', marginTop: '0.25rem',
+                            boxShadow: '0 4px 15px rgba(126, 17, 19, 0.25)',
+                        }}>
+                            {status === 'success' ? '✓ Message Sent' : (submitting ? 'Sending...' : t('sendMessage'))}
                         </button>
                     </form>
                 </div>
-
-                {/* Info Note */}
-                <p style={{
-                    textAlign: 'center', fontSize: '0.72rem',
-                    color: '#B5AEA4', marginTop: '1.2rem',
-                    lineHeight: 1.6,
-                }}>
-                    Your message will be sent via WhatsApp<br />for faster response
-                </p>
             </div>
-
-            <style>{`
-                @keyframes fadeSlideIn {
-                    from { opacity: 0; transform: translateY(12px); }
-                    to { opacity: 1; transform: translateY(0); }
-                }
-            `}</style>
         </main>
     );
 };

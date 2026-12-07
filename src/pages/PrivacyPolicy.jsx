@@ -2,13 +2,13 @@ import React from 'react';
 
 const PrivacyPolicy = () => {
     return (
-        <main style={{ padding: '2rem 1.5rem', maxWidth: '800px', margin: '0 auto' }}>
+        <main style={{ padding: '2rem 1.5rem 3.5rem', maxWidth: '800px', margin: '0 auto' }}>
             <h1 className="text-red"
-                style={{ textAlign: 'center', marginBottom: '2rem', fontFamily: 'Great Vibes, cursive', fontSize: '3rem' }}>
+                style={{ textAlign: 'center', marginBottom: '2rem', fontFamily: 'var(--font-display)', fontSize: '2.25rem' }}>
                 Privacy Policy
             </h1>
 
-            <div className="policy-content" style={{ fontFamily: 'Inter, sans-serif', lineHeight: '1.6', color: '#2C1B10' }}>
+            <div className="policy-content" style={{ fontFamily: 'var(--font-family)', lineHeight: '1.65', color: 'var(--brand-ink)' }}>
                 <p style={{ marginBottom: '1.5rem' }}>
                     INDRITA FABRICS values customer privacy and handles personal information responsibly.
                 </p>

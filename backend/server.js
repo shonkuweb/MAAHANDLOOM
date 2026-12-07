@@ -11,6 +11,9 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { createBillingRouter } from './billing-routes.js';
+import { uploadToR2, normalizeProductMediaToR2, getR2Config } from './billing-r2.js';
+import { migrateAllProductImagesToR2 } from './migrate-images-to-r2.js';
+import { calculateCheckoutSummary, DEFAULT_SITE_SETTINGS, getEffectivePrice } from './pricing.js';
 
 dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '../.env') }); // Load .env from root
 
@@ -77,6 +80,9 @@ app.use(bodyParser.urlencoded({ extended: true, limit: '100mb' }));
 // --- STATIC FILES ---
 // Static files
 app.use(express.static(path.join(__dirname, '../dist')));
+if (process.env.NODE_ENV !== 'production') {
+    app.use(express.static(path.join(__dirname, '../pages')));
+}
 app.use('/assets', express.static(path.join(__dirname, '../dist/assets'))); // Explicit for Vite
 app.use('/images', express.static(path.join(__dirname, '../public/images')));
 
@@ -180,12 +186,113 @@ async function getPhonePeToken() {
     }
 }
 
+// --- DB PROMISE HELPERS ---
+const dbAll = (sql, params = []) => new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows || []));
+});
+const dbGet = (sql, params = []) => new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => err ? reject(err) : resolve(row || null));
+});
+const dbRun = (sql, params = []) => new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+        if (err) return reject(err);
+        resolve({ changes: this?.changes ?? 0 });
+    });
+});
+
+function safeJsonParse(str, fallback) {
+    if (!str || str === 'null') return fallback;
+    try { return JSON.parse(str); } catch { return fallback; }
+}
+
+async function loadSiteSettings() {
+    const rows = await dbAll("SELECT setting_key, setting_value FROM site_settings");
+    const merged = {
+        order_rules: { ...DEFAULT_SITE_SETTINGS.order_rules },
+        hero_video: { ...DEFAULT_SITE_SETTINGS.hero_video },
+        category_visibility: { ...DEFAULT_SITE_SETTINGS.category_visibility }
+    };
+    for (const r of rows) {
+        const parsed = safeJsonParse(r.setting_value, null);
+        if (parsed && typeof parsed === 'object') {
+            merged[r.setting_key] = { ...(merged[r.setting_key] || {}), ...parsed };
+        }
+    }
+    return merged;
+}
+
+async function loadDiscountRules() {
+    return dbAll("SELECT * FROM discount_rules ORDER BY created_at DESC");
+}
+
+async function resolveVerifiedOrderItems(items = [], { checkStock = true } = {}) {
+    const verifiedItems = [];
+    for (const item of items) {
+        const product = await dbGet("SELECT id, name, price, discount_percent, category, qty, colors FROM products WHERE id = ?", [item.id]);
+        if (!product) {
+            const err = new Error(`Product ${item.id} not found`);
+            err.statusCode = 400;
+            throw err;
+        }
+        const parsedColors = safeJsonParse(product.colors, []);
+        let stockToCheck = Number(product.qty) || 0;
+        if (item.color && parsedColors.length) {
+            const variant = parsedColors.find(c => c.colorName === item.color.name);
+            if (variant) stockToCheck = Number(variant.qty) || 0;
+        }
+        if (checkStock && stockToCheck < item.qty) {
+            const err = new Error(`Insufficient stock for ${product.name} ${item.color ? '(' + item.color.name + ')' : ''}`);
+            err.statusCode = 400;
+            throw err;
+        }
+        const { finalPrice } = getEffectivePrice(product);
+        verifiedItems.push({
+            id: product.id,
+            name: product.name,
+            category: product.category || '',
+            qty: Number(item.qty) || 1,
+            price: finalPrice,
+            color: item.color || null
+        });
+    }
+    return verifiedItems;
+}
+
 // --- API ENDPOINTS ---
+
+// PRODUCT MEDIA UPLOAD TO CLOUDFLARE R2 (Must run before saving product)
+app.post('/api/products/upload', requireAuth, async (req, res) => {
+    try {
+        const { image, dataUrl, mimeType, fileName, folder } = req.body || {};
+        const payload = image || dataUrl;
+        if (!payload || typeof payload !== 'string') {
+            return res.status(400).json({ error: 'Missing image or media payload' });
+        }
+        const resolvedMime = mimeType || 'image/jpeg';
+        const targetFolder = folder || (resolvedMime.startsWith('video/') ? 'products/videos' : 'products');
+        const publicUrl = await uploadToR2(payload, resolvedMime, fileName || '', targetFolder);
+        res.json({ success: true, url: publicUrl });
+    } catch (err) {
+        console.error('Product R2 Upload Error:', err);
+        res.status(500).json({ error: 'Failed to upload product media to Cloudflare R2: ' + err.message });
+    }
+});
+
+app.get('/api/products/r2-status', (req, res) => {
+    const cfg = getR2Config();
+    res.json({
+        status: 'active',
+        bucket: cfg.bucketName,
+        publicUrl: cfg.publicUrl,
+        accountId: cfg.accountId.slice(0, 6) + '...'
+    });
+});
 
 // PRODUCTS
 app.get('/api/products', (req, res) => {
     let limitClause = '';
     const params = [];
+    const isSummary = req.query.summary === '1' || req.query.summary === 'true';
 
     if (req.query.limit) {
         const limit = parseInt(req.query.limit);
@@ -195,7 +302,10 @@ app.get('/api/products', (req, res) => {
         params.push(limit, offset);
     }
 
-    const sql = `SELECT * FROM products ORDER BY display_index ASC, created_at DESC${limitClause}`;
+    const columns = isSummary
+        ? 'id, name, description, price, discount_percent, category, subcategory, colors, qty, image, display_index, created_at'
+        : '*';
+    const sql = `SELECT ${columns} FROM products ORDER BY display_index ASC, created_at DESC${limitClause}`;
 
     db.all(sql, params, (err, rows) => {
         if (err) {
@@ -204,57 +314,147 @@ app.get('/api/products', (req, res) => {
         }
 
         try {
-            const products = rows.map(p => ({
-                ...p,
-                images: (p.images && p.images !== 'null') ? JSON.parse(p.images) : [],
-                colors: (p.colors && p.colors !== 'null') ? JSON.parse(p.colors) : []
-            }));
-            console.log(`Fetched ${products.length} products (Page: ${req.query.page || 'All'}, Limit: ${req.query.limit || 'All'})`);
+            const products = rows.map(p => {
+                const rawColors = safeJsonParse(p.colors, []);
+                return {
+                    ...p,
+                    discount_percent: Number(p.discount_percent) || 0,
+                    images: isSummary ? [] : safeJsonParse(p.images, []),
+                    colors: isSummary
+                        ? rawColors.map(({ images: _imgs, ...rest }) => rest)
+                        : rawColors,
+                    videos: isSummary ? [] : safeJsonParse(p.videos, [])
+                };
+            });
             res.json(products);
         } catch (parseErr) {
             console.error("Product Parse Error:", parseErr);
-            console.error("Raw Rows:", rows);
             res.status(500).json({ error: "Failed to parse product data" });
         }
     });
 });
 
-app.post('/api/products', requireAuth, (req, res) => {
-    const { id, name, description, price, category, subcategory, colors, qty, image, images, display_index } = req.body;
-    const finalId = id || 'P' + Date.now();
-    const imagesStr = JSON.stringify(images || []);
-    const colorsStr = JSON.stringify(colors || []);
-
-    db.get("SELECT id FROM products WHERE id = ?", [finalId], (err, row) => {
-        const dIndex = parseInt(display_index) || 999;
-        if (row) {
-            const sql = `UPDATE products SET name = ?, description = ?, price = ?, category = ?, subcategory = ?, colors = ?, qty = ?, image = ?, images = ?, display_index = ? WHERE id = ?`;
-            db.run(sql, [name, description, price, category, subcategory, colorsStr, qty, image, imagesStr, dIndex, finalId], function (err) {
-                if (err) return res.status(500).json({ error: err.message });
-                res.json({ message: 'Product updated', id: finalId });
-            });
-        } else {
-            const sql = `INSERT INTO products (id, name, description, price, category, subcategory, colors, qty, image, images, display_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-            db.run(sql, [finalId, name, description, price, category, subcategory, colorsStr, qty, image, imagesStr, dIndex], function (err) {
-                if (err) return res.status(500).json({ error: err.message });
-                res.json({ message: 'Product created', id: finalId });
-            });
-        }
-    });
+app.get('/api/products/:id', async (req, res) => {
+    try {
+        const row = await dbGet("SELECT * FROM products WHERE id = ?", [req.params.id]);
+        if (!row) return res.status(404).json({ error: 'Product not found' });
+        res.json({
+            ...row,
+            discount_percent: Number(row.discount_percent) || 0,
+            images: safeJsonParse(row.images, []),
+            colors: safeJsonParse(row.colors, []),
+            videos: safeJsonParse(row.videos, [])
+        });
+    } catch (err) {
+        console.error("Fetch Single Product Error:", err);
+        res.status(500).json({ error: err.message });
+    }
 });
 
-app.put('/api/products/:id', requireAuth, (req, res) => {
-    const { name, description, price, category, subcategory, colors, qty, image, images, display_index } = req.body;
-    const finalId = req.params.id;
-    const imagesStr = JSON.stringify(images || []);
-    const colorsStr = JSON.stringify(colors || []);
-    const dIndex = parseInt(display_index) || 999;
+app.post('/api/products', requireAuth, async (req, res) => {
+    try {
+        const { id, name, description, price, discount_percent, category, subcategory, colors, qty, image, images, videos, display_index } = req.body;
+        const finalId = id || 'P' + Date.now();
+        const normalizedMedia = await normalizeProductMediaToR2(
+            { image, images, colors, videos },
+            { mirrorExternal: true }
+        );
+        const imagesStr = JSON.stringify(normalizedMedia.images);
+        const colorsStr = JSON.stringify(normalizedMedia.colors);
+        const videosStr = JSON.stringify(normalizedMedia.videos);
+        const primaryImage = normalizedMedia.image;
+        const discountPct = Math.min(99, Math.max(0, Number(discount_percent) || 0));
+        const dIndex = parseInt(display_index) || 999;
 
-    const sql = `UPDATE products SET name = ?, description = ?, price = ?, category = ?, subcategory = ?, colors = ?, qty = ?, image = ?, images = ?, display_index = ? WHERE id = ?`;
-    db.run(sql, [name, description, price, category, subcategory, colorsStr, qty, image, imagesStr, dIndex, finalId], function (err) {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ message: 'Product updated', id: finalId });
-    });
+        const existing = await dbGet("SELECT id FROM products WHERE id = ?", [finalId]);
+        if (existing) {
+            const sql = `UPDATE products SET name = ?, description = ?, price = ?, discount_percent = ?, category = ?, subcategory = ?, colors = ?, qty = ?, image = ?, images = ?, videos = ?, display_index = ? WHERE id = ?`;
+            await dbRun(sql, [name, description, price, discountPct, category, subcategory, colorsStr, qty, primaryImage, imagesStr, videosStr, dIndex, finalId]);
+            res.json({ message: 'Product updated', id: finalId, image: primaryImage, images: normalizedMedia.images });
+        } else {
+            const sql = `INSERT INTO products (id, name, description, price, discount_percent, category, subcategory, colors, qty, image, images, videos, display_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+            await dbRun(sql, [finalId, name, description, price, discountPct, category, subcategory, colorsStr, qty, primaryImage, imagesStr, videosStr, dIndex]);
+            res.json({ message: 'Product created', id: finalId, image: primaryImage, images: normalizedMedia.images });
+        }
+    } catch (err) {
+        console.error("Save Product Error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/products/:id', requireAuth, async (req, res) => {
+    try {
+        const { name, description, price, discount_percent, category, subcategory, colors, qty, image, images, videos, display_index } = req.body;
+        const finalId = req.params.id;
+        const normalizedMedia = await normalizeProductMediaToR2(
+            { image, images, colors, videos },
+            { mirrorExternal: true }
+        );
+        const imagesStr = JSON.stringify(normalizedMedia.images);
+        const colorsStr = JSON.stringify(normalizedMedia.colors);
+        const videosStr = JSON.stringify(normalizedMedia.videos);
+        const primaryImage = normalizedMedia.image;
+        const discountPct = Math.min(99, Math.max(0, Number(discount_percent) || 0));
+        const dIndex = parseInt(display_index) || 999;
+
+        const sql = `UPDATE products SET name = ?, description = ?, price = ?, discount_percent = ?, category = ?, subcategory = ?, colors = ?, qty = ?, image = ?, images = ?, videos = ?, display_index = ? WHERE id = ?`;
+        await dbRun(sql, [name, description, price, discountPct, category, subcategory, colorsStr, qty, primaryImage, imagesStr, videosStr, dIndex, finalId]);
+        res.json({ message: 'Product updated', id: finalId, image: primaryImage, images: normalizedMedia.images });
+    } catch (err) {
+        console.error("Update Product Error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/products/bulk-price', requireAuth, async (req, res) => {
+    try {
+        const { category = 'all', action = 'increase', type = 'percent', value = 0, roundToWhole = true } = req.body;
+        const numVal = Number(value) || 0;
+        if (numVal <= 0) {
+            return res.status(400).json({ error: 'Adjustment value must be greater than 0' });
+        }
+
+        const rows = category === 'all'
+            ? await dbAll("SELECT id, price FROM products")
+            : await dbAll("SELECT id, price FROM products WHERE category = ?", [category]);
+
+        let updatedCount = 0;
+        for (const row of rows) {
+            const current = Number(row.price) || 0;
+            const delta = type === 'percent' ? (current * numVal) / 100 : numVal;
+            let nextPrice = action === 'decrease' ? current - delta : current + delta;
+            nextPrice = Math.max(1, roundToWhole ? Math.round(nextPrice) : Math.round(nextPrice * 100) / 100);
+            await dbRun("UPDATE products SET price = ? WHERE id = ?", [nextPrice, row.id]);
+            updatedCount++;
+        }
+
+        res.json({ success: true, updatedCount });
+    } catch (err) {
+        console.error("Bulk Price Update Error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/products', requireAuth, async (req, res) => {
+    try {
+        await dbRun("DELETE FROM products");
+        res.json({ success: true, message: 'All products deleted' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// CHECKOUT PREVIEW (Server-consistent discounts, shipping, min order rules)
+app.post('/api/checkout/preview', async (req, res) => {
+    try {
+        const items = Array.isArray(req.body?.items) ? req.body.items : [];
+        const verifiedItems = await resolveVerifiedOrderItems(items, { checkStock: false });
+        const [settings, discountRules] = await Promise.all([loadSiteSettings(), loadDiscountRules()]);
+        const summary = calculateCheckoutSummary(verifiedItems, discountRules, settings.order_rules);
+        res.json({ ...summary, items: verifiedItems });
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
 });
 
 // PAYMENT & ORDERS (V2)
@@ -263,58 +463,40 @@ app.post('/api/payment/create', async (req, res) => {
 
     // 1. Validate Items & Parse Total
     try {
-        let calculatedTotal = 0;
-        const verifiedItems = [];
+        const verifiedItems = await resolveVerifiedOrderItems(items || [], { checkStock: true });
+        const [settings, discountRules] = await Promise.all([loadSiteSettings(), loadDiscountRules()]);
+        const summary = calculateCheckoutSummary(verifiedItems, discountRules, settings.order_rules);
 
-        for (const item of items) {
-            const product = await new Promise((resolve, reject) => {
-                db.get("SELECT id, name, price, qty, colors FROM products WHERE id = ?", [item.id], (err, row) => {
-                    if (err) reject(err);
-                    else {
-                        console.log(`Product lookup for ${item.id}:`, row);
-                        if (row && row.colors && row.colors !== 'null') {
-                            row.colors = JSON.parse(row.colors);
-                        } else if (row) {
-                            row.colors = [];
-                        }
-                        resolve(row);
-                    }
-                });
-            });
-
-            if (!product) return res.status(400).json({ error: `Product ${item.id} not found` });
-
-            let stockToCheck = product.qty;
-            if (item.color && product.colors) {
-                const variant = product.colors.find(c => c.colorName === item.color.name);
-                if (variant) stockToCheck = variant.qty;
-            }
-
-            if (stockToCheck < item.qty) return res.status(400).json({ error: `Insufficient stock for ${product.name} ${item.color ? '(' + item.color.name + ')' : ''}` });
-
-            const itemTotal = product.price * item.qty;
-            calculatedTotal += itemTotal;
-            verifiedItems.push({
-                id: product.id,
-                name: product.name,
-                qty: item.qty,
-                price: product.price,
-                color: item.color || null
+        if (!summary.meetsMinOrder) {
+            return res.status(400).json({
+                error: `Minimum order quantity is ${summary.minOrderQty} item(s). Please add ${summary.minOrderQty - summary.totalQty} more.`
             });
         }
 
+        const calculatedTotal = summary.grandTotal;
         const merchantOrderId = 'ORD-' + Date.now();
         const itemsStr = JSON.stringify(verifiedItems);
+        const appliedDiscountsStr = JSON.stringify(summary.appliedDiscounts || []);
         const amountPaise = Math.round(calculatedTotal * 100);
 
         // 2. Create "Pending" Order in DB
-        const sql = `INSERT INTO orders (id, name, phone, address, city, zip, total, items, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-        await new Promise((resolve, reject) => {
-            db.run(sql, [merchantOrderId, name, phone, address, city, zip, calculatedTotal, itemsStr, 'new', 'pending'], (err) => {
-                if (err) reject(err);
-                else resolve();
-            });
-        });
+        const sql = `INSERT INTO orders (id, name, phone, address, city, zip, total, discount_amount, shipping_fee, applied_discounts, items, status, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+        await dbRun(sql, [
+            merchantOrderId, name, phone, address, city, zip,
+            calculatedTotal, summary.discountAmount, summary.shippingFee, appliedDiscountsStr,
+            itemsStr, 'new', 'pending'
+        ]);
+
+        // Also record website customer in promo_customers if not already saved
+        if (phone) {
+            const existingCust = await dbGet("SELECT id FROM promo_customers WHERE phone = ?", [phone]);
+            if (!existingCust) {
+                await dbRun(
+                    "INSERT INTO promo_customers (id, name, phone, source, details) VALUES (?, ?, ?, ?, ?)",
+                    ['CUST-' + Date.now(), name || 'Customer', phone, 'website', `Order #${merchantOrderId}`]
+                ).catch(() => {});
+            }
+        }
 
         // 3. Initiate PhonePe Payment (V2)
         const token = await getPhonePeToken();
@@ -663,13 +845,14 @@ app.post('/api/payment/refund', requireAuth, async (req, res) => {
 });
 
 
-// ORDERS LIST (ADMIN) - Only show orders with confirmed payment
+// ORDERS LIST (ADMIN) - Includes both paid and pending payment orders
 app.get('/api/orders', (req, res) => {
-    db.all("SELECT * FROM orders WHERE payment_status = 'success' ORDER BY created_at DESC", [], (err, rows) => {
+    db.all("SELECT * FROM orders ORDER BY created_at DESC", [], (err, rows) => {
         if (err) return res.status(500).json({ error: err.message });
         const orders = rows.map(o => ({
             ...o,
-            items: o.items ? JSON.parse(o.items) : []
+            items: safeJsonParse(o.items, []),
+            applied_discounts: safeJsonParse(o.applied_discounts, [])
         }));
         res.json(orders);
     });
@@ -682,19 +865,23 @@ app.get('/api/orders/:id', (req, res) => {
 
         const order = {
             ...row,
-            items: row.items ? JSON.parse(row.items) : []
+            items: safeJsonParse(row.items, []),
+            applied_discounts: safeJsonParse(row.applied_discounts, [])
         };
         res.json(order);
     });
 });
 
-
 app.put('/api/orders/:id', requireAuth, (req, res) => {
-    const { status } = req.body;
-    db.run("UPDATE orders SET status = ? WHERE id = ?", [status, req.params.id], function (err) {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ message: 'Order status updated' });
-    });
+    const { status, courier, tracking_id } = req.body;
+    db.run(
+        "UPDATE orders SET status = COALESCE(?, status), courier = COALESCE(?, courier), tracking_id = COALESCE(?, tracking_id) WHERE id = ?",
+        [status ?? null, courier ?? null, tracking_id ?? null, req.params.id],
+        function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: 'Order updated' });
+        }
+    );
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -759,11 +946,239 @@ app.delete('/api/products/:id', requireAuth, (req, res) => {
     });
 });
 
+app.delete('/api/orders/completed', requireAuth, async (req, res) => {
+    try {
+        const result = await dbRun("DELETE FROM orders WHERE status = 'completed'");
+        res.json({ success: true, deleted: result.changes });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.delete('/api/orders/:id', requireAuth, (req, res) => {
     db.run("DELETE FROM orders WHERE id = ?", [req.params.id], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: 'Deleted' });
     });
+});
+
+// --- DISCOUNT RULES ---
+app.get('/api/discounts', async (req, res) => {
+    try {
+        const rules = await loadDiscountRules();
+        res.json(rules);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/discounts', requireAuth, async (req, res) => {
+    try {
+        const { name, category = 'all', min_amount = 0, operator = '>=', max_amount = null, discount_type = 'percent', discount_value = 0, enabled = 1 } = req.body;
+        if (!name || !name.trim()) return res.status(400).json({ error: 'Rule name is required' });
+        const id = 'DISC-' + Date.now();
+        await dbRun(
+            `INSERT INTO discount_rules (id, name, category, min_amount, operator, max_amount, discount_type, discount_value, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, name.trim(), category, Number(min_amount) || 0, operator, max_amount === '' ? null : max_amount, discount_type, Number(discount_value) || 0, enabled ? 1 : 0]
+        );
+        res.json({ success: true, id });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/discounts/:id', requireAuth, async (req, res) => {
+    try {
+        const { name, category = 'all', min_amount = 0, operator = '>=', max_amount = null, discount_type = 'percent', discount_value = 0, enabled = 1 } = req.body;
+        await dbRun(
+            `UPDATE discount_rules SET name = ?, category = ?, min_amount = ?, operator = ?, max_amount = ?, discount_type = ?, discount_value = ?, enabled = ? WHERE id = ?`,
+            [name, category, Number(min_amount) || 0, operator, max_amount === '' ? null : max_amount, discount_type, Number(discount_value) || 0, enabled ? 1 : 0, req.params.id]
+        );
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/discounts/:id', requireAuth, async (req, res) => {
+    try {
+        await dbRun("DELETE FROM discount_rules WHERE id = ?", [req.params.id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// --- PROMOTIONS & CUSTOMER DIRECTORY ---
+app.get('/api/customers', async (req, res) => {
+    try {
+        const [savedRows, orderRows] = await Promise.all([
+            dbAll("SELECT * FROM promo_customers ORDER BY created_at DESC"),
+            dbAll("SELECT id, name, phone, city, created_at FROM orders WHERE phone IS NOT NULL AND phone != '' ORDER BY created_at DESC")
+        ]);
+
+        const byPhone = new Map();
+        for (const c of savedRows) {
+            const key = (c.phone || '').trim();
+            if (!key) continue;
+            byPhone.set(key, c);
+        }
+        for (const o of orderRows) {
+            const key = (o.phone || '').trim();
+            if (!key || byPhone.has(key)) continue;
+            byPhone.set(key, {
+                id: 'ORDCUST-' + o.id,
+                name: o.name || 'Website Customer',
+                phone: key,
+                source: 'website',
+                details: [o.city, `Order #${o.id}`].filter(Boolean).join(' · '),
+                created_at: o.created_at
+            });
+        }
+        res.json(Array.from(byPhone.values()));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/customers', requireAuth, async (req, res) => {
+    try {
+        const { name, phone, source = 'offline', details = 'Added manually' } = req.body;
+        if (!name?.trim() || !phone?.trim()) {
+            return res.status(400).json({ error: 'Name and phone number are required' });
+        }
+        const id = 'CUST-' + Date.now();
+        await dbRun(
+            "INSERT INTO promo_customers (id, name, phone, source, details) VALUES (?, ?, ?, ?, ?)",
+            [id, name.trim(), phone.trim(), source, details]
+        );
+        res.json({ success: true, id });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/customers/:id', requireAuth, async (req, res) => {
+    try {
+        await dbRun("DELETE FROM promo_customers WHERE id = ?", [req.params.id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// --- SITE SETTINGS ---
+app.get('/api/settings', async (req, res) => {
+    try {
+        const settings = await loadSiteSettings();
+        res.json(settings);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/settings/:key', requireAuth, async (req, res) => {
+    try {
+        const settingKey = req.params.key;
+        const allowed = ['order_rules', 'hero_video', 'category_visibility'];
+        if (!allowed.includes(settingKey)) {
+            return res.status(400).json({ error: 'Invalid settings key' });
+        }
+        const valueStr = JSON.stringify(req.body || {});
+        const existing = await dbGet("SELECT setting_key FROM site_settings WHERE setting_key = ?", [settingKey]);
+        if (existing) {
+            await dbRun("UPDATE site_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?", [valueStr, settingKey]);
+        } else {
+            await dbRun("INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)", [settingKey, valueStr]);
+        }
+        res.json({ success: true, key: settingKey, value: req.body });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// --- VIDEO TUTORIALS ---
+app.get('/api/tutorials', async (req, res) => {
+    try {
+        const rows = await dbAll("SELECT * FROM tutorials ORDER BY display_order ASC, created_at ASC");
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/tutorials', requireAuth, async (req, res) => {
+    try {
+        const { title, youtube_url, description = '', display_order = 0 } = req.body;
+        if (!title?.trim() || !youtube_url?.trim()) {
+            return res.status(400).json({ error: 'Title and YouTube URL are required' });
+        }
+        const id = 'TUT-' + Date.now();
+        await dbRun(
+            "INSERT INTO tutorials (id, title, youtube_url, description, display_order) VALUES (?, ?, ?, ?, ?)",
+            [id, title.trim(), youtube_url.trim(), description.trim(), parseInt(display_order, 10) || 0]
+        );
+        res.json({ success: true, id });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/tutorials/:id', requireAuth, async (req, res) => {
+    try {
+        await dbRun("DELETE FROM tutorials WHERE id = ?", [req.params.id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// --- PINCODE SERVICEABILITY & CONTACT FORM ---
+app.get('/api/check-serviceability', (req, res) => {
+    const pincode = String(req.query.pincode || '').trim();
+    if (!/^[1-9][0-9]{5}$/.test(pincode)) {
+        return res.json({
+            serviceable: false,
+            pincode,
+            message: 'Please enter a valid 6-digit Indian pincode.'
+        });
+    }
+    const firstDigit = pincode[0];
+    const isWestBengal = pincode.startsWith('70') || pincode.startsWith('71') || pincode.startsWith('72') || pincode.startsWith('73') || pincode.startsWith('74');
+    const estimatedDays = isWestBengal ? '2–4 business days' : (firstDigit === '7' ? '4–6 business days' : '5–8 business days');
+    res.json({
+        serviceable: true,
+        pincode,
+        estimatedDays,
+        couriers: ['DTDC', 'India Post', 'Delhivery', 'Blue Dart'],
+        message: `Delivery available to ${pincode} (Est. ${estimatedDays})`
+    });
+});
+
+app.post('/api/contact', async (req, res) => {
+    try {
+        const { name, email, phone = '', message } = req.body;
+        if (!name?.trim() || !email?.trim() || !message?.trim()) {
+            return res.status(400).json({ error: 'Name, email, and message are required' });
+        }
+        const id = 'MSG-' + Date.now();
+        await dbRun(
+            "INSERT INTO contact_messages (id, name, email, phone, message) VALUES (?, ?, ?, ?, ?)",
+            [id, name.trim(), email.trim(), String(phone).trim(), message.trim()]
+        );
+        res.json({ success: true, id, message: 'Thank you! Your inquiry has been received.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.get('/api/contact', requireAuth, async (req, res) => {
+    try {
+        const rows = await dbAll("SELECT * FROM contact_messages ORDER BY created_at DESC");
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 
@@ -780,7 +1195,18 @@ app.get(/.*/, (req, res) => {
     });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, (err) => {
+    if (err) {
+        console.error('Failed to start server:', err);
+        process.exit(1);
+    }
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Callback Base URL: ${APP_BE_URL}`);
+
+    // Non-blocking check to ensure any legacy product images/videos in DB are migrated to Cloudflare R2
+    setTimeout(() => {
+        migrateAllProductImagesToR2(db).catch((mErr) => {
+            console.warn('[R2 MIGRATION] Background startup check warning:', mErr.message);
+        });
+    }, 2000);
 });
